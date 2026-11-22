@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">Notas (sin ViewModel)</string>
+    <string name="new_note">Nueva nota</string>
+    <string name="add">Añadir</string>
+    <string name="no_notes">No hay notas todavía</string>
+    <string name="warning_rotation">Gira el dispositivo o cambia a modo oscuro: las notas que escribas aquí se perderán, porque viven dentro del composable y no en un ViewModel.</string>
+</resources>

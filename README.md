@@ -14,8 +14,8 @@
 | Crear dependencias | A mano en `AppContainer` (con factorías) | **Hilt**: módulos en `di/` y `@Inject` |
 | Obtener el ViewModel | `viewModel(factory = AppContainer.xxxFactory)` | `hiltViewModel()` |
 | Lista de notas | `suspend fun getNotes()`: se pide al entrar en Listar | `fun getNotes(): Flow<...>`: **se actualiza sola** al añadir o borrar |
-| Estado del ViewModel | `var uiState by mutableStateOf(...)` | `StateFlow` + `collectAsStateWithLifecycle()` |
-| Hilo de trabajo | El de `viewModelScope` (Main) | `viewModelScope.launch(Dispatchers.IO)` en el ViewModel |
+| Estado del ViewModel | `var uiState by mutableStateOf(...)` en las tres pantallas | **Listar**: `StateFlow` + `collectAsStateWithLifecycle()`. Añadir y Detalle siguen con `mutableStateOf` |
+| Hilo de trabajo | El de `viewModelScope` (Main) | `Dispatchers.IO` en el ViewModel: `launch(Dispatchers.IO)` en Listar y `withContext(Dispatchers.IO)` en Añadir y Detalle |
 | Id del Detalle | Lo lee el NavHost y llama a `loadNote(id)` | Lo lee el ViewModel de su **`SavedStateHandle`** |
 
 ## Hilt
@@ -39,10 +39,15 @@
    - Memoria: un `MutableStateFlow` con la lista; `insert` y `delete` lo cambian con `update { }`.
    - Room: el DAO devuelve `Flow<List<NoteEntity>>` y el repositorio lo transforma con `map` y captura errores con `catch`.
    - Retrofit: un contador en un `StateFlow` que cambia al insertar o borrar; con `map` se vuelve a pedir la lista.
-2. **ViewModel**: recoge el Flow con `collect` dentro de `viewModelScope.launch(Dispatchers.IO)` y guarda el
+2. **ViewModel de Listar**: recoge el Flow con `collect` dentro de `viewModelScope.launch(Dispatchers.IO)` y guarda el
    resultado en un `MutableStateFlow` privado (`_uiState.update { it.copy(...) }`), que expone como `StateFlow`.
-   Para validar al añadir solo necesita la lista actual: `repository.getNotes().first()`.
-3. **Pantalla**: `val uiState by viewModel.uiState.collectAsStateWithLifecycle()`.
+3. **Pantalla Listar**: `val uiState by viewModel.uiState.collectAsStateWithLifecycle()`.
+
+**¿Y Añadir y Detalle?** No usan Flow para su estado, porque sus datos no llegan varias veces:
+Añadir es un formulario y Detalle pide la nota una sola vez. Guardan el estado con
+`var uiState by mutableStateOf(...)` (Compose lo observa directamente, sin recogerlo) y llaman al
+repositorio con `withContext(Dispatchers.IO)` desde una corrutina en el hilo principal.
+Añadir solo necesita la lista actual para validar: `repository.getNotes().first()`.
 
 ## SavedStateHandle: pasar el id de Listar a Detalle
 

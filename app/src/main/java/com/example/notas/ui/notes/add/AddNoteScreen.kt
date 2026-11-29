@@ -11,8 +11,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.compose.runtime.getValue
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.notas.R
 import com.example.notas.ui.base.composables.BackTopBar
 import com.example.notas.ui.base.composables.NoteForm
@@ -35,8 +33,9 @@ fun AddNoteScreen(
     // y después devuelve siempre el mismo (también al girar el móvil)
     viewModel: AddNoteViewModel = hiltViewModel()
 ) {
-    // Recogemos el StateFlow del ViewModel como estado de Compose
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    // uiState es un mutableStateOf del ViewModel: Compose lo observa directamente
+    // (no es un Flow, así que no hace falta collectAsStateWithLifecycle)
+    val uiState = viewModel.uiState
 
     // Cuando el ViewModel indica que la nota se ha guardado, volvemos a Listar.
     // LaunchedEffect se ejecuta cada vez que cambia "saved".

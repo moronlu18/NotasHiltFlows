@@ -19,8 +19,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.compose.runtime.getValue
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.unit.dp
 import com.example.notas.R
 import com.example.notas.domain.error.NoteException
@@ -47,8 +45,9 @@ fun DetailNoteScreen(
     // SavedStateHandle de esta ruta) y después devuelve siempre el mismo
     viewModel: DetailNoteViewModel = hiltViewModel()
 ) {
-    // Recogemos el StateFlow del ViewModel como estado de Compose
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    // uiState es un mutableStateOf del ViewModel: Compose lo observa directamente
+    // (no es un Flow, así que no hace falta collectAsStateWithLifecycle)
+    val uiState = viewModel.uiState
 
     // ACCIONES: navegación que nos pasa el NavHost
     val uiActions = DetailNoteActions(onBack = onNavigateBack)

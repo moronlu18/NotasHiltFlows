@@ -1,5 +1,8 @@
 package com.example.notas.ui.notes.add
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.notas.domain.error.NoteError
@@ -9,15 +12,12 @@ import com.example.notas.domain.repository.NoteRepository
 import com.example.notas.domain.result.BaseResult
 import com.example.notas.domain.validator.NoteValidator
 import com.example.notas.ui.base.state.ProgressState
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
-import javax.inject.Inject
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import javax.inject.Inject
 
 /**
  * VIEWMODEL DE LA PANTALLA AÑADIR
@@ -29,6 +29,10 @@ import dagger.hilt.android.lifecycle.HiltViewModel
  *
  * El repositorio devuelve siempre un BaseResult, que se recoge con "when".
  * El ViewModel NO navega: solo cambia el estado. La pantalla ve saved = true y vuelve atrás.
+ *
+ * ESTADO CON mutableStateOf (no con StateFlow): es el estado de un formulario, que cambia
+ * con cada letra que se escribe. Compose lo observa directamente, sin tener que recogerlo.
+ * Los Flows se usan donde los datos llegan varias veces: la lista de notas (ListNoteViewModel).
  */
 // @HiltViewModel + @Inject constructor: Hilt le pasa el repositorio y el validador.
 @HiltViewModel
@@ -37,72 +41,73 @@ class AddNoteViewModel @Inject constructor(
     private val validator: NoteValidator
 ) : ViewModel() {
 
-    // Estado con StateFlow: privado y mutable dentro, público y de solo lectura fuera
-    private val _uiState = MutableStateFlow(AddNoteUiState())
-    val uiState: StateFlow<AddNoteUiState> = _uiState.asStateFlow()
+    // Estado que observa la pantalla. "private set": solo el ViewModel puede cambiarlo
+    var uiState by mutableStateOf(AddNoteUiState())
+        private set
 
     // Eventos que llegan desde la pantalla cuando el usuario escribe.
     // Al escribir en un campo borramos su error.
     fun onIdChange(newId: String) {
-        _uiState.update { it.copy(id = newId, idError = NoteError.None, saveError = null) }
+        uiState = uiState.copy(id = newId, idError = NoteError.None, saveError = null)
     }
 
     fun onTitleChange(newTitle: String) {
-        _uiState.update { it.copy(title = newTitle, titleError = NoteError.None, saveError = null) }
+        uiState = uiState.copy(title = newTitle, titleError = NoteError.None, saveError = null)
     }
 
     fun onContentChange(newContent: String) {
-        _uiState.update { it.copy(content = newContent) }
+        uiState = uiState.copy(content = newContent)
     }
 
     /** Valida y guarda la nota. Si todo va bien, el estado pasa a saved = true. */
     fun saveNote() {
-        // Dispatchers.IO: leer y guardar las notas se hace en un hilo de entrada/salida.
-        // _uiState se puede actualizar desde cualquier hilo: StateFlow es seguro.
-        viewModelScope.launch(Dispatchers.IO) {
-            _uiState.update { it.copy(progress = ProgressState.IsLoading, saveError = null) }
-            val state = _uiState.value // lo que ha escrito el usuario
+        // La corrutina se lanza en el hilo principal: uiState (mutableStateOf) se cambia ahí.
+        // El trabajo con el repositorio se hace en Dispatchers.IO con withContext, que espera
+        // el resultado y vuelve solo al hilo principal.
+        viewModelScope.launch {
+            uiState = uiState.copy(progress = ProgressState.IsLoading, saveError = null)
 
             // 1) Notas que ya existen, para buscar duplicados.
-            // first(): de todo el Flow solo nos interesa la lista actual (el primer valor).
-            val notes = when (val result = repository.getNotes().first()) {
-                is BaseResult.Success -> result.data
+            // first(): de todo el Flow de getNotes() solo nos interesa la lista actual.
+            val notesResult = withContext(Dispatchers.IO) { repository.getNotes().first() }
+            val notes = when (notesResult) {
+                is BaseResult.Success -> notesResult.data
                 is BaseResult.Error -> {
-                    showSaveError(result.exception)
+                    showSaveError(notesResult.exception)
                     return@launch // sin la lista no podemos validar
                 }
             }
 
             // 2) Validamos con NoteValidator
-            val idError = validator.validateId(state.id, notes)
-            val titleError = validator.validateTitle(state.title, notes)
+            val idError = validator.validateId(uiState.id, notes)
+            val titleError = validator.validateTitle(uiState.title, notes)
 
             if (idError.isError() || titleError.isError()) {
                 // Hay errores: los guardamos en el estado y NO insertamos
-                _uiState.update {
-                    it.copy(idError = idError, titleError = titleError, progress = ProgressState.None)
-                }
+                uiState = uiState.copy(
+                    idError = idError,
+                    titleError = titleError,
+                    progress = ProgressState.None
+                )
                 return@launch
             }
 
-            // 3) Insertamos y recogemos el BaseResult
+            // 3) Insertamos (en Dispatchers.IO) y recogemos el BaseResult
             val note = Note(
-                id = state.id.trim().toInt(), // el validador ya comprobó que es un número
-                title = state.title.trim(),
-                content = state.content.trim()
+                id = uiState.id.trim().toInt(), // el validador ya comprobó que es un número
+                title = uiState.title.trim(),
+                content = uiState.content.trim()
             )
-            val result = repository.insert(note)
-            _uiState.update {
-                when (result) {
-                    is BaseResult.Success -> it.copy(progress = ProgressState.None, saved = true)
-                    is BaseResult.Error -> it.copy(progress = ProgressState.None, saveError = result.exception)
-                }
+            val result = withContext(Dispatchers.IO) { repository.insert(note) }
+            uiState = when (result) {
+                is BaseResult.Success -> uiState.copy(progress = ProgressState.None, saved = true)
+                is BaseResult.Error -> uiState.copy(progress = ProgressState.None, saveError = result.exception)
             }
         }
     }
 
     /** Nos quedamos en la pantalla y guardamos el error del BaseResult.Error. */
     private fun showSaveError(exception: NoteException) {
-        _uiState.update { it.copy(progress = ProgressState.None, saveError = exception) }
+        uiState = uiState.copy(progress = ProgressState.None, saveError = exception)
     }
 }

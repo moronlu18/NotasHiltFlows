@@ -2,6 +2,8 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.ksp)  // genera código al compilar: Room (DAO, Database) y Hilt
+    alias(libs.plugins.hilt) // inyección de dependencias
 }
 
 android {
@@ -38,10 +40,15 @@ android {
 }
 
 dependencies {
-    // Android básico. Nótese que NO hay dependencia de lifecycle-viewmodel:
-    // este proyecto no usa ViewModel a propósito.
+    // Android básico
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
+
+    // ViewModel (MVVM)
+    implementation(libs.androidx.lifecycle.viewmodel.ktx)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
+    // Flows en Compose: collectAsStateWithLifecycle()
+    implementation(libs.androidx.lifecycle.runtime.compose)
 
     // Jetpack Compose
     implementation(platform(libs.androidx.compose.bom))
@@ -50,4 +57,25 @@ dependencies {
     implementation(libs.androidx.ui.tooling.preview)
     implementation(libs.androidx.material3)
     debugImplementation(libs.androidx.ui.tooling)
+
+    // Navegación
+    implementation(libs.androidx.navigation.compose)
+
+    // Hilt: crea y reparte las dependencias (repositorio, base de datos, Retrofit, ViewModels)
+    implementation(libs.hilt.android)
+    ksp(libs.hilt.android.compiler)
+    // hiltViewModel() en Compose
+    implementation(libs.androidx.hilt.navigation.compose)
+
+    // Room: base de datos local (infrastructure/db)
+    implementation(libs.androidx.room.runtime)
+    implementation(libs.androidx.room.ktx)
+    ksp(libs.androidx.room.compiler)
+
+    // Animaciones Lottie (NoDataScreen)
+    implementation(libs.lottie.compose)
+
+    // Retrofit + Gson: para leer las notas de la API publicada en Render (infrastructure/remote)
+    implementation(libs.retrofit)
+    implementation(libs.retrofit.converter.gson)
 }

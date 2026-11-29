@@ -1,80 +1,114 @@
-# NotasSinViewModel
+# NotasHiltFlows
 
-Proyecto de apoyo para la lección **ViewModel y Repositorio**, sección
-*"El problema: un composable que lo hace todo"*.
+> Proyecto de los apuntes de DEINT ([DEINT Jetpack Compose](https://moronlu18.com/wordpress/courses/deint-jetpack-compose/), moronlu18.com).
+> Parte de **NotasViewModelRepositorio** y añade **Hilt**, **Flows** y el paso de parámetros entre
+> pantallas con **SavedStateHandle**. Se usa en las lecciones
+> [Inyección de dependencias](https://moronlu18.com/wordpress/courses/deint-jetpack-compose/4347/),
+> [Flujos de datos o Flows](https://moronlu18.com/wordpress/courses/deint-jetpack-compose/7542/) y
+> [Ciclo de vida ViewModel. SavedStateHandle](https://moronlu18.com/wordpress/courses/deint-jetpack-compose/15662/).
 
-Este proyecto reproduce, tal cual, el ejemplo "malo" de la lección: una pantalla
-de notas donde **todo** —el estado de la lista, el texto del campo y la lógica
-de validación/añadido— vive dentro de un único composable (`NotesBadScreen`),
-sin ViewModel y sin Repositorio.
+## Qué cambia respecto a NotasViewModelRepositorio
 
-## Qué comprobar al ejecutarlo
+| | NotasViewModelRepositorio | NotasHiltFlows |
+|---|---|---|
+| Crear dependencias | A mano en `AppContainer` (con factorías) | **Hilt**: módulos en `di/` y `@Inject` |
+| Obtener el ViewModel | `viewModel(factory = AppContainer.xxxFactory)` | `hiltViewModel()` |
+| Lista de notas | `suspend fun getNotes()`: se pide al entrar en Listar | `fun getNotes(): Flow<...>`: **se actualiza sola** al añadir o borrar |
+| Estado del ViewModel | `var uiState by mutableStateOf(...)` | `StateFlow` + `collectAsStateWithLifecycle()` |
+| Hilo de trabajo | El de `viewModelScope` (Main) | `viewModelScope.launch(Dispatchers.IO)` en el ViewModel |
+| Id del Detalle | Lo lee el NavHost y llama a `loadNote(id)` | Lo lee el ViewModel de su **`SavedStateHandle`** |
 
-1. Abre la app y añade una nota nueva.
-2. Gira el dispositivo/emulador (o activa el modo oscuro, o simplemente cambia
-   el tamaño de la ventana). Android recrea la `Activity`.
-3. Observa que **la nota que acabas de añadir desaparece** y vuelve a quedar
-   solo "Primera nota": el estado no ha sobrevivido porque estaba en el propio
-   composable (`remember { mutableStateOf(...) }` dentro de `NotesBadScreen`,
-   sin `rememberSaveable` ni ViewModel).
-4. Compara con el proyecto `NotasViewModelRepositorio`, donde el estado vive en
-   un `ViewModel` (que sí sobrevive a los cambios de configuración) y la lógica
-   de negocio está en el `Repository`, no en el composable.
+## Hilt
 
-## Partes del proyecto
+- `NotasApplication` lleva `@HiltAndroidApp` y `MainActivity`, `@AndroidEntryPoint`.
+- Los ViewModels llevan `@HiltViewModel` y `@Inject constructor(...)`; las pantallas los piden con `hiltViewModel()`.
+- Los repositorios llevan `@Inject constructor(...)`. `InMemoryRepository` y `NoteRepositoryRemote` son `@Singleton`
+  para que todas las pantallas compartan los mismos datos.
+- Módulos en `di/`:
 
-### Nivel superior
+| Módulo | Qué proporciona | Cómo |
+|---|---|---|
+| `RepositoryModule` | Qué `NoteRepository` usa la app | `@Binds` (cambia `InMemoryRepository` por `NoteRepositoryRoom` o `NoteRepositoryRemote`) |
+| `DatabaseModule` | `NoteDatabase` (Room) y `NoteDao` | `@Provides` + `@Singleton` + `@ApplicationContext` |
+| `NetworkModule` | OkHttp, Retrofit y `NoteApiService` | `@Provides` + `@Singleton` |
+| `DomainModule` | `NoteValidator` | `@Provides` (el dominio no lleva anotaciones de Hilt) |
 
+## Flows
+
+1. **Productor (repositorio)**: `getNotes()` devuelve `Flow<BaseResult<List<Note>>>`.
+   - Memoria: un `MutableStateFlow` con la lista; `insert` y `delete` lo cambian con `update { }`.
+   - Room: el DAO devuelve `Flow<List<NoteEntity>>` y el repositorio lo transforma con `map` y captura errores con `catch`.
+   - Retrofit: un contador en un `StateFlow` que cambia al insertar o borrar; con `map` se vuelve a pedir la lista.
+2. **ViewModel**: recoge el Flow con `collect` dentro de `viewModelScope.launch(Dispatchers.IO)` y guarda el
+   resultado en un `MutableStateFlow` privado (`_uiState.update { it.copy(...) }`), que expone como `StateFlow`.
+   Para validar al añadir solo necesita la lista actual: `repository.getNotes().first()`.
+3. **Pantalla**: `val uiState by viewModel.uiState.collectAsStateWithLifecycle()`.
+
+## SavedStateHandle: pasar el id de Listar a Detalle
+
+1. Listar navega a `detail/3` (`Routes.detailRoute(id)`).
+2. Navigation guarda el argumento `id = 3` en el `SavedStateHandle` de la entrada de Detalle.
+3. `hiltViewModel()` crea `DetailNoteViewModel` y Hilt le pasa ese `SavedStateHandle` en el constructor:
+
+```kotlin
+@HiltViewModel
+class DetailNoteViewModel @Inject constructor(
+    savedStateHandle: SavedStateHandle,
+    private val repository: NoteRepository
+) : ViewModel() {
+    private val noteId: Int = checkNotNull(savedStateHandle[Routes.ARG_ID])
+    init { loadNote(noteId) }
+    ...
+}
 ```
-.
-├── app/                       // Módulo Android: código Kotlin y recursos
-├── build.gradle.kts           // Plugins declarados (se aplican en los módulos)
-├── settings.gradle.kts        // Nombre del proyecto, repositorios y módulos
-├── gradle.properties          // Opciones de Gradle
-├── gradle/libs.versions.toml  // Catálogo de versiones y dependencias
-├── gradlew / gradlew.bat      // Wrappers de Gradle (Linux/Windows)
-├── gradle/wrapper/            // JAR y propiedades del wrapper
-├── local.properties           // Ruta al SDK (local, ignorada por Git)
-├── .gitignore                 // Excluye build/, .gradle/, .idea/, etc.
-└── README.md                  // Estos apuntes
+
+Ni el NavHost ni `DetailNoteScreen` tocan el id.
+
+## Qué hace la app
+
+- **Listar** todas las notas (pulsación larga para **borrar**, con diálogo de confirmación). Mientras carga
+  muestra «Cargando…» y, si no hay notas, `NoDataScreen`.
+- **Detalle** de una nota al pulsarla (solo lectura).
+- **Añadir** una nota con el FAB `+`: ID y título obligatorios y sin repetir.
+
+## API en Render (carpeta `api-render`)
+
+API Node/Express que guarda las notas en memoria (empieza con 3 notas de ejemplo).
+Está publicada en **https://notas-api-deint.onrender.com/**.
+
+| Método | Ruta          | Descripción                                                         |
+|--------|---------------|---------------------------------------------------------------------|
+| GET    | `/notes`      | todas las notas                                                     |
+| GET    | `/notes/:id`  | una nota (404 si no existe)                                         |
+| POST   | `/notes`      | crea una nota `{ "id": 7, "title": "...", "content": "..." }`       |
+| PUT    | `/notes/:id`  | modifica una nota                                                   |
+| DELETE | `/notes/:id`  | borra una nota                                                      |
+
+En el POST el `id` es opcional: si llega se respeta y, si no, lo asigna el servidor.
+Devuelve **409** si el `id` o el título (sin distinguir mayúsculas) ya existen.
+La app usa GET, POST y DELETE; PUT queda para ampliar el ejercicio.
+
+Probar en local:
+
+```bash
+cd api-render && npm install && npm start   # http://localhost:3000/notes
 ```
 
-### Módulo `app`
+Desplegar en Render:
 
-```
-app/
-├── build.gradle.kts           // SDK 35, minSdk 24, Compose, Java 17
-├── proguard-rules.pro         // Reglas de ofuscación (release)
-└── src/main/
-    ├── AndroidManifest.xml    // Declara MainActivity como launcher
-    ├── java/com/example/notas/
-    │   ├── MainActivity.kt    // ComponentActivity: solo setContent { ... }
-    │   └── NotesBadScreen.kt  // NotesBadScreen + NotesBadContent + @Preview
-    └── res/values/
-        ├── strings.xml        // Textos de la interfaz
-        └── themes.xml         // Tema Material (Theme.Notas)
-```
+1. Sube este proyecto a GitHub.
+2. En https://dashboard.render.com → **New → Blueprint** → elige el repositorio.
+   Render lee `render.yaml` y crea el Web Service gratuito `notas-api-deint`.
+   (Alternativa: **New → Web Service**, *Root Directory* `api-render`,
+   *Build* `npm install`, *Start* `npm start`.)
+3. Copia la URL que te da Render (terminada en `/`) en `BASE_URL` de `di/NetworkModule.kt`.
 
-### Código de la lección
+> El plan gratuito duerme el servicio tras 15 min sin uso: la primera petición
+> puede tardar ~50 s (por eso los timeouts de OkHttp son de 60 s). Como los datos
+> están en memoria, al reiniciarse vuelven las notas de ejemplo.
 
-- `MainActivity.kt`: arranca la app con `MaterialTheme` y muestra
-  `NotesBadScreen`. No contiene estado ni lógica.
-- `NotesBadScreen.kt`:
-  - `NotesBadScreen` (**stateful**): guarda `notes` y `text` con `remember {
-    mutableStateOf(...) }` y valida/añade las notas en el propio composable.
-    Es justo el problema que se quiere demostrar.
-  - `NotesBadContent` (**stateless**): solo dibuja la interfaz; recibe los
-    datos y los eventos por parámetros, por eso tiene su `@Preview`.
-- `strings.xml`: textos (`app_name`, `warning_rotation`, `new_note`, `add`,
-  `no_notes`) centralizados en recursos.
+## Cómo abrir la app
 
-**Sin ViewModel a propósito:** `app/build.gradle.kts` no incluye
-`lifecycle-viewmodel-compose`. El estado usa `remember` (ni siquiera
-`rememberSaveable`), así que se pierde al recrear la `Activity`.
-
-## Cómo abrirlo
-
-1. Abre Android Studio.
-2. "Open" y selecciona esta carpeta.
-3. Espera a que sincronice Gradle y ejecuta la app (▶) en un emulador o
-   dispositivo (Android 7.0 o superior).
+1. Abre Android Studio → **Open** → selecciona esta carpeta.
+2. Espera a que sincronice Gradle y ejecuta la app (▶) en un emulador o
+   dispositivo con Android 7.0 (API 24) o superior.

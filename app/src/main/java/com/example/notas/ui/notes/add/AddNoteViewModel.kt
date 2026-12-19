@@ -27,7 +27,8 @@ import javax.inject.Inject
  * 2. usa NoteValidator (dominio) para comprobar que el ID y el título no estén repetidos,
  * 3. si todo es correcto, inserta la nota y pone saved = true.
  *
- * El repositorio devuelve siempre un BaseResult, que se recoge con "when".
+ * getNotes() devuelve un Flow<List<Note>> (si falla, lanza un NoteException);
+ * insert() devuelve un BaseResult, que se recoge con "when".
  * El ViewModel NO navega: solo cambia el estado. La pantalla ve saved = true y vuelve atrás.
  *
  * ESTADO CON mutableStateOf (no con StateFlow): es el estado de un formulario, que cambia
@@ -69,13 +70,12 @@ class AddNoteViewModel @Inject constructor(
 
             // 1) Notas que ya existen, para buscar duplicados.
             // first(): de todo el Flow de getNotes() solo nos interesa la lista actual.
-            val notesResult = withContext(Dispatchers.IO) { repository.getNotes().first() }
-            val notes = when (notesResult) {
-                is BaseResult.Success -> notesResult.data
-                is BaseResult.Error -> {
-                    showSaveError(notesResult.exception)
-                    return@launch // sin la lista no podemos validar
-                }
+            // Si el repositorio falla, el Flow lanza un NoteException: lo capturamos aquí.
+            val notes = try {
+                withContext(Dispatchers.IO) { repository.getNotes().first() }
+            } catch (e: NoteException) {
+                showSaveError(e)
+                return@launch // sin la lista no podemos validar
             }
 
             // 2) Validamos con NoteValidator

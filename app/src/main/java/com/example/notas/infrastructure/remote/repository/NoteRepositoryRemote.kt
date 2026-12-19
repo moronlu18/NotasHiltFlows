@@ -22,8 +22,9 @@ import javax.inject.Singleton
  *
  * Implementa la MISMA interfaz que InMemoryRepository, pero pide los datos a la API de Render.
  *
- * Cada función devuelve BaseResult.Success con el dato o BaseResult.Error con un
- * error del DOMINIO (NoteException). Los detalles de Retrofit y HTTP (IOException,
+ * getNotes() devuelve un Flow<List<Note>> que, si falla, lanza un error del DOMINIO
+ * (NoteException). El resto de funciones devuelven BaseResult.Success con el dato o
+ * BaseResult.Error con un NoteException. Los detalles de Retrofit y HTTP (IOException,
  * códigos 404, 409...) se quedan aquí dentro: el resto de la app no los ve.
  *
  * OJO: CancellationException se vuelve a lanzar. Es la forma en que Kotlin cancela
@@ -40,15 +41,15 @@ class NoteRepositoryRemote @Inject constructor(private val api: NoteApiService) 
     // getNotes() vuelve a pedir la lista. El primer valor (0) hace la primera petición.
     private val changes = MutableStateFlow(0)
 
-    override fun getNotes(): Flow<BaseResult<List<Note>>> = changes.map { fetchNotes() }
+    override fun getNotes(): Flow<List<Note>> = changes.map { fetchNotes() }
 
-    /** Pide la lista al servidor una vez. */
-    private suspend fun fetchNotes(): BaseResult<List<Note>> = try {
-        BaseResult.Success(api.getNotes().map { it.toDomain() }) // cada DTO -> Note
+    /** Pide la lista al servidor una vez. Si falla, lanza el error del dominio. */
+    private suspend fun fetchNotes(): List<Note> = try {
+        api.getNotes().map { it.toDomain() } // cada DTO -> Note
     } catch (e: CancellationException) {
         throw e // la corrutina se ha cancelado: dejamos que se pare
     } catch (e: Exception) {
-        BaseResult.Error(e.toNoteException())
+        throw e.toNoteException() // el ViewModel lo captura con catch
     }
 
     override suspend fun getNote(id: Int): BaseResult<Note> = try {

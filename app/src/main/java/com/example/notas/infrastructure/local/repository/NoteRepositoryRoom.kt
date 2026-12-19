@@ -8,7 +8,6 @@ import com.example.notas.domain.result.BaseResult
 import com.example.notas.infrastructure.local.dao.NoteDao
 import com.example.notas.infrastructure.local.mapper.toDomain
 import com.example.notas.infrastructure.local.mapper.toEntity
-import com.example.notas.infrastructure.local.entity.NoteEntity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -23,21 +22,20 @@ import javax.inject.Inject
  *
  * Recibe el DAO por el constructor (Hilt lo crea en DatabaseModule) y:
  * - convierte NoteEntity <-> Note con el mapper,
- * - devuelve siempre un BaseResult,
+ * - getNotes() devuelve el Flow del DAO convertido a Flow<List<Note>>,
+ * - el resto de funciones devuelven un BaseResult,
  * - traduce los errores de SQLite a errores del dominio (NoteException).
  */
 class NoteRepositoryRoom @Inject constructor(private val dao: NoteDao) : NoteRepository {
 
     // El Flow del DAO se deja pasar, cambiando solo lo que hace falta:
-    // - map: cada List<NoteEntity> se convierte en BaseResult con List<Note> (dominio).
-    // - catch: si la consulta falla, en lugar de romper la app se emite un BaseResult.Error.
-    override fun getNotes(): Flow<BaseResult<List<Note>>> =
+    // - map: cada List<NoteEntity> se convierte en List<Note> (dominio).
+    // - catch: si la consulta falla, se lanza el error del DOMINIO (NoteException)
+    //   en lugar del de SQLite. El ViewModel lo captura con su propio catch.
+    override fun getNotes(): Flow<List<Note>> =
         dao.getAll()
-            .map { entities -> toResult(entities) }
-            .catch { e -> emit(BaseResult.Error(NoteException.Unknown(e.message ?: "Error en la base de datos"))) }
-
-    private fun toResult(entities: List<NoteEntity>): BaseResult<List<Note>> =
-        BaseResult.Success(entities.map { it.toDomain() })
+            .map { entities -> entities.map { it.toDomain() } }
+            .catch { e -> throw NoteException.Unknown(e.message ?: "Error en la base de datos") }
 
     override suspend fun getNote(id: Int): BaseResult<Note> = try {
         val entity = dao.getById(id)

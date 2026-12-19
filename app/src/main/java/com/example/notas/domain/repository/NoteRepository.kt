@@ -11,18 +11,23 @@ import kotlinx.coroutines.flow.Flow
  * Lo implementan InMemoryRepository (memoria), NoteRepositoryRoom (Room)
  * y NoteRepositoryRemote (Retrofit).
  *
- * Todas las funciones devuelven un BaseResult: Success con el dato o Error con un NoteException.
- * Así el ViewModel no necesita try/catch: solo mira qué tipo de resultado ha llegado.
+ * FLOWS: getNotes() devuelve un Flow<List<Note>>, igual que el DAO de Room devuelve
+ * Flow<List<NoteEntity>>. Es un flujo FRÍO: no hace nada hasta que alguien lo recoge con
+ * collect(), y a partir de ahí emite una lista nueva cada vez que las notas cambian
+ * (al añadir o borrar). Así la pantalla Listar se actualiza sola.
+ * Si algo falla, el Flow LANZA un NoteException (error del dominio) y termina:
+ * el ViewModel lo captura con el operador catch y lo guarda en su estado.
  *
- * FLOWS: getNotes() devuelve un Flow, no una lista. Es un flujo FRÍO: no hace nada hasta que
- * alguien lo recoge con collect(), y a partir de ahí emite una lista nueva cada vez que las
- * notas cambian (al añadir o borrar). Así la pantalla Listar se actualiza sola.
- * El resto son funciones suspend: se piden una vez y devuelven un único resultado.
+ * El resto son funciones suspend: se piden una vez y devuelven un BaseResult
+ * (Success con el dato o Error con un NoteException).
  * (Flow es de Kotlin, no de Android: el dominio sigue siendo Kotlin puro.)
  */
 interface NoteRepository {
-    /** Todas las notas. Emite una lista nueva cada vez que cambian. */
-    fun getNotes(): Flow<BaseResult<List<Note>>>
+    /**
+     * Todas las notas. Emite una lista nueva cada vez que cambian.
+     * Si falla, el Flow lanza un NoteException.
+     */
+    fun getNotes(): Flow<List<Note>>
 
     /** La nota con ese id, o Error(NoteException.NotFound) si no existe. */
     suspend fun getNote(id: Int): BaseResult<Note>

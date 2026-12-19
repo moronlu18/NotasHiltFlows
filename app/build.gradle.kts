@@ -47,8 +47,9 @@ dependencies {
     // ViewModel (MVVM)
     implementation(libs.androidx.lifecycle.viewmodel.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
-    // Flows en Compose: collectAsStateWithLifecycle()
-    implementation(libs.androidx.lifecycle.runtime.compose)
+    // Alternativa profesional (no se usa en este ejercicio): exponer el estado como StateFlow
+    // y recogerlo en la pantalla con collectAsStateWithLifecycle(). Necesita esta librería:
+    // implementation(libs.androidx.lifecycle.runtime.compose)
 
     // Jetpack Compose
     implementation(platform(libs.androidx.compose.bom))

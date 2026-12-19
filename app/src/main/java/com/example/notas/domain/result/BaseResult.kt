@@ -5,6 +5,9 @@ import com.example.notas.domain.error.NoteException
 /**
  * RESULTADO DE UNA OPERACIÓN DEL REPOSITORIO
  *
+ * Lo devuelven las funciones suspend del repositorio (getNote, insert, delete).
+ * getNotes() no lo usa: devuelve un Flow<List<Note>> y, si falla, lanza un NoteException.
+ *
  * Está en el DOMINIO porque la interfaz NoteRepository lo usa: las capas de fuera
  * (infraestructura y UI) dependen del dominio, nunca al revés.
  *
@@ -14,7 +17,7 @@ import com.example.notas.domain.error.NoteException
  *
  * El ViewModel lo recoge con un "when":
  *
- *   when (val result = repository.getNotes()) {
+ *   when (val result = repository.getNote(id)) {
  *       is BaseResult.Success -> ... result.data ...
  *       is BaseResult.Error   -> ... result.exception ...
  *   }

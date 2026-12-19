@@ -27,8 +27,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.compose.runtime.getValue
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.unit.dp
 import com.example.notas.R
 import com.example.notas.domain.model.Note
@@ -56,10 +54,10 @@ fun ListNoteScreen(
     // y después devuelve siempre el mismo (también al girar el móvil)
     viewModel: ListNoteViewModel = hiltViewModel()
 ) {
-    // collectAsStateWithLifecycle(): recoge el StateFlow del ViewModel y lo convierte en
-    // estado de Compose. Deja de recogerlo cuando la pantalla no se ve (app en segundo plano).
-    // Ya no hace falta pedir las notas al volver de Añadir: el Flow avisa solo.
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    // uiState es un mutableStateOf del ViewModel: Compose lo observa directamente.
+    // Cuando el Flow del repositorio trae una lista nueva, el ViewModel cambia uiState
+    // y la pantalla se redibuja sola: no hace falta pedir las notas al volver de Añadir.
+    val uiState = viewModel.uiState
 
     // ACCIONES: navegación que nos pasa el NavHost y borrado que hace el ViewModel
     val uiActions = ListNoteActions(

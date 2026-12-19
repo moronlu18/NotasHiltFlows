@@ -9,7 +9,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import javax.inject.Singleton
 import javax.inject.Inject
@@ -19,8 +18,8 @@ import javax.inject.Inject
  *
  * Guarda las notas en un MutableStateFlow: un flujo CALIENTE que siempre tiene la lista
  * actual y avisa a quien lo esté recogiendo cada vez que cambia (al insertar o borrar).
- * Igual que el remoto, envuelve cada respuesta en un BaseResult y traduce
- * sus fallos a errores del dominio (NoteException).
+ * getNotes() devuelve directamente ese flujo de listas; el resto de funciones
+ * devuelven un BaseResult con sus fallos traducidos a errores del dominio (NoteException).
  *
  * Cada operación espera SIMULATED_DELAY milisegundos para simular que los datos
  * vienen de un servidor o de una base de datos: así se ve el estado de "Cargando".
@@ -46,10 +45,10 @@ class InMemoryRepository @Inject constructor() : NoteRepository {
     )
 
     // flow { }: productor. La primera vez espera 2 s (como un servidor) y después
-    // emitAll() reenvía cada lista nueva que publique "notes", envuelta en un BaseResult.
-    override fun getNotes(): Flow<BaseResult<List<Note>>> = flow {
+    // emitAll() reenvía cada lista nueva que publique "notes".
+    override fun getNotes(): Flow<List<Note>> = flow {
         delay(SIMULATED_DELAY)
-        emitAll(notes.map { list -> BaseResult.Success(list) })
+        emitAll(notes)
     }
 
     override suspend fun getNote(id: Int): BaseResult<Note> {
